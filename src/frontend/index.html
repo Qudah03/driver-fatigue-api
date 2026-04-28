@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Driver Fatigue Monitor</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; background-color: #f4f4f9; padding: 20px; }
+        video { display: none; } /* Hide the raw video feed */
+        canvas { border: 4px solid #333; border-radius: 8px; margin-top: 20px; box-shadow: 0 4px 8px rgba(0,0,0,0.2); }
+        #status-box { margin-top: 20px; padding: 15px; border-radius: 8px; font-size: 24px; font-weight: bold; background-color: #ddd; display: inline-block; width: 400px; }
+        .awake { background-color: #d4edda !important; color: #155724; }
+        .drowsy { background-color: #f8d7da !important; color: #721c24; }
+    </style>
+</head>
+<body>
+
+    <h1>Live Driver Fatigue Monitor</h1>
+    <p>Connecting real-time webcam feed to Cloud AI via WebSockets.</p>
+    
+    <div id="status-box">Waiting for camera...</div><br>
+
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas" width="640" height="480"></canvas>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const statusBox = document.getElementById('status-box');
+
+        // Dynamically connect to the WebSocket (Works perfectly in Codespaces)
+        const wsUrl = `wss://${window.location.host}/ws/stream`;
+        const ws = new WebSocket(wsUrl);
+
+        ws.onopen = () => {
+            console.log("Connected to AI WebSocket!");
+            statusBox.innerText = "Connected! Requesting camera...";
+            startCamera();
+        };
+
+        ws.onmessage = (event) => {
+            // Check if the message is our AI's JSON response
+            if (event.data.startsWith("{")) {
+                const result = JSON.parse(event.data);
+                
+                // Update the UI based on the AI's verdict
+                if (result.status.includes("Alert")) {
+                    statusBox.className = "drowsy";
+                    statusBox.innerText = `⚠️ ${result.status} (EAR: ${result.eye_openness})`;
+                } else {
+                    statusBox.className = "awake";
+                    statusBox.innerText = `✅ ${result.status} (EAR: ${result.eye_openness})`;
+                }
+            }
+        };
+
+        async function startCamera() {
+            try {
+                // Ask the user for webcam permission
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+                
+                // Once the video plays, start sending frames
+                video.addEventListener('play', () => {
+                    setInterval(sendFrameToAI, 200); // 5 frames per second
+                });
+            } catch (err) {
+                statusBox.innerText = "Error: Could not access webcam.";
+                console.error("Camera error:", err);
+            }
+        }
+
+        function sendFrameToAI() {
+            if (ws.readyState === WebSocket.OPEN) {
+                // Draw the current video frame onto the canvas
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                // Convert the canvas to a compressed JPEG string
+                const base64Data = canvas.toDataURL('image/jpeg', 0.5).split(',')[1];
+                
+                // Send it to the FastAPI server
+                ws.send(base64Data);
+            }
+        }
+    </script>
+</body>
+</html>
