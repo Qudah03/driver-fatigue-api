@@ -33,4 +33,4 @@ jobs:
 
       # Step 5: Run the automated unit tests
       - name: Run Pytest
-        run: pytest tests/
+        run: python -m pytest tests/
